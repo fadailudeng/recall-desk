@@ -1,0 +1,16 @@
+{
+  "data_type": "synthetic",
+  "messages": [
+    {"mid": "sensor#1", "session": "sensor", "date": "2026-01-08", "speaker": "user", "text": "温室监控需要把一天的温湿度数据导出成 CSV。"},
+    {"mid": "sensor#2", "session": "sensor", "date": "2026-01-08", "speaker": "assistant", "text": "温室的数据采集脚本是 sensor_export.py，采样间隔为 5 分钟。"},
+    {"mid": "sensor#3", "session": "sensor", "date": "2026-01-09", "speaker": "assistant", "text": "CSV 的报表列为时间、温度、湿度，试跑已通过。"},
+    {"mid": "archive#1", "session": "archive", "date": "2026-01-10", "speaker": "user", "text": "温室数据的归档格式先用 ZIP，保留每周一份备份。"},
+    {"mid": "archive#2", "session": "archive", "date": "2026-01-11", "speaker": "assistant", "text": "旧归档任务已验证能生成备份，解包检查仍待完成。"},
+    {"mid": "archive#3", "session": "archive", "date": "2026-01-12", "speaker": "user", "text": "最后确认归档格式从 ZIP 改成 tar.gz，保留每周归档。"},
+    {"mid": "dashboard#1", "session": "dashboard", "date": "2026-01-14", "speaker": "user", "text": "大厅展板要能显示温室湿度趋势。"},
+    {"mid": "dashboard#2", "session": "dashboard", "date": "2026-01-15", "speaker": "assistant", "text": "展板发布脚本叫 dashboard_publish.py，已部署到测试站点。"},
+    {"mid": "dashboard#3", "session": "dashboard", "date": "2026-01-16", "speaker": "user", "text": "展板正式发布等下次现场验收。"},
+    {"mid": "camera#1", "session": "camera", "date": "2026-01-17", "speaker": "user", "text": "标本拍摄需要导出透明底预览，照片编号重新从 A01 开始。"},
+    {"mid": "camera#2", "session": "camera", "date": "2026-01-18", "speaker": "assistant", "text": "标本预览图用 PNG，测试已经保留了透明区域。"}
+  ]
+}

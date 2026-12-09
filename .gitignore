@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+*.pem
+*.key
+*.vec
+*.jsonl
+*.zstd
+index.json
+*-index.json
+/data/
+/private/
+/runs/

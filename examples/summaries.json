@@ -1,0 +1,6 @@
+[
+  {"sid": "sensor-overview", "session": "sensor", "topic": "温室监控", "covered": ["sensor#1"], "text": "温室监控需要把温湿度数据导出为 CSV。"},
+  {"sid": "archive-overview", "session": "archive", "topic": "每周备份", "covered": ["archive#1", "archive#2"], "text": "测试过按周归档，原先使用 ZIP，解包还待检查。"},
+  {"sid": "dashboard-overview", "session": "dashboard", "topic": "大厅展板", "covered": ["dashboard#1", "dashboard#2", "dashboard#3"], "text": "大厅展板上线了测试版，正式发布等现场验收。"},
+  {"sid": "camera-overview", "session": "camera", "topic": "标本照片", "covered": ["camera#1", "camera#2"], "text": "标本照片使用透明 PNG，照片从 A01 编号。"}
+]

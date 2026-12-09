@@ -1,0 +1,6 @@
+[
+  {"query": "sensor_export.py", "required": ["sensor#2"], "uncovered": ["sensor#2"]},
+  {"query": "归档格式 ZIP tar.gz", "required": ["archive#1", "archive#3"]},
+  {"query": "sensor_export.py 和 dashboard_publish.py", "required": ["sensor#2", "dashboard#2"]},
+  {"query": "zz_nonexistent_9f053", "required": [], "expect_empty": true}
+]
