@@ -13,3 +13,11 @@ index.json
 /data/
 /private/
 /runs/
+node_modules/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+recall-desk-dsh-data/

@@ -1,0 +1,5 @@
+- insert:
+    - id: recall-desk-dsh
+      name: recall-desk-dsh
+      config:
+        automaticRecall: true

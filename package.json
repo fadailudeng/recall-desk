@@ -1,0 +1,17 @@
+{
+  "name": "recall-desk-dsh",
+  "version": "0.2.0",
+  "description": "Recall Desk for DeepSeek Harness: local archives, history import and cross-session recall",
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": ">=24",
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
+  "files": ["index.js", "store.js", "messages.js", "ollama.js", "backfill.js", "cordis.patch.yml", "README.md"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
