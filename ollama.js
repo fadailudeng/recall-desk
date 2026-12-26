@@ -1,4 +1,5 @@
 import { request } from 'node:http'
+import { redact } from './extract.js'
 
 const MODEL = 'bge-m3'
 const BATCH = 24
@@ -37,17 +38,18 @@ function embed(texts, keepAlive, signal) {
   })
 }
 
-export async function searchWithVectors(archive, workspace, query, exclude, signal) {
+export async function searchWithVectors(archive, workspace, query, exclude, signal, encode=embed) {
   const pending = archive.pendingVectors(workspace, MODEL, exclude, MAX_NEW_VECTORS + 1)
   const rows = pending.slice(0, MAX_NEW_VECTORS)
   for (let i = 0; i < rows.length; i += BATCH) {
     const batch = rows.slice(i, i + BATCH)
-    const text = batch.map(row => row.question.slice(0, 650) + '\n' + (row.interrupted ? '' : row.reply.slice(0, 1000)))
-    const vectors = await embed(text, '30s', signal)
+    const text = batch.map(row => redact(row.question).slice(0, 650) + '\n' + (row.interrupted ? '' : redact(row.reply).slice(0, 1000)))
+    const vectors = await encode(text, '30s', signal)
     signal.throwIfAborted()
     archive.saveVectors(MODEL, batch, vectors)
   }
-  const [vector] = await embed([query], 0, signal)
+  const [vector] = await encode([redact(query)], 0, signal)
+  signal.throwIfAborted()
   const keyword = archive.keywords(workspace, query, exclude)
   const semantic = archive.semantic(workspace, MODEL, vector, exclude, 16)
   const scores = new Map()
@@ -55,5 +57,5 @@ export async function searchWithVectors(archive, workspace, query, exclude, sign
     ranking.forEach((id, index) => scores.set(id, (scores.get(id) ?? 0) + 1 / (60 + index + 1)))
   }
   const ids = [...scores.keys()].sort((a, b) => scores.get(b) - scores.get(a))
-  return { ids, pending: pending.length > MAX_NEW_VECTORS }
+  return { ids, semantic, pending: pending.length > MAX_NEW_VECTORS }
 }

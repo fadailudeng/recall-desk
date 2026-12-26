@@ -8,7 +8,7 @@ const COMMON = new Set(['你好', '请问', '能不', '不能', '能否', '帮�
   'please', 'the', 'and', 'what', 'that', 'with', 'this'])
 
 // Recall Desk uses Chinese character pairs and both whole and split filenames.
-function terms(text) {
+export function terms(text) {
   const normalized = text.normalize('NFKC').toLowerCase()
   const words = normalized.match(/[a-z0-9][a-z0-9_.\\/:+-]*/g) ?? []
   const result = [...words, ...words.flatMap(word => word.split(/[_.\\/:+-]+/).filter(part => part.length > 1))]
@@ -20,7 +20,7 @@ function terms(text) {
   return [...new Set(result.filter(word => word.length > 1 && word.length <= 256 && !COMMON.has(word)))]
 }
 
-function ftsTerms(content) {
+export function ftsTerms(content) {
   // Encode terms so SQLite does not split exact filenames again.
   return terms(content).map(word => 'x' + Buffer.from(word).toString('hex'))
 }
@@ -33,6 +33,10 @@ export function excerpt(text, query, limit) {
   const start = Math.min(Math.max(0, hit - Math.floor(limit / 4)), text.length - limit)
   return (start > 0 ? '…' : '') + text.slice(start, start + limit) + (start + limit < text.length ? '…' : '')
 }
+
+// A conversation title can be the first (now hidden) question.
+export const visibleTitle = `CASE WHEN EXISTS(SELECT 1 FROM turns ht JOIN rd_hidden h ON h.turn_id=ht.id
+  WHERE ht.session=s.id) THEN '' ELSE s.title END AS title`
 
 export class Archive {
   constructor(path) {
@@ -57,6 +61,7 @@ export class Archive {
         turn_id INTEGER NOT NULL REFERENCES turns(id), model TEXT NOT NULL,
         vector TEXT NOT NULL, PRIMARY KEY(turn_id, model)
       );
+      CREATE TABLE IF NOT EXISTS rd_hidden(turn_id INTEGER PRIMARY KEY REFERENCES turns(id));
     `)
   }
 
@@ -65,6 +70,8 @@ export class Archive {
   }
 
   transaction(write) {
+    // Allow recordBatch inside a larger transaction (e.g. record + suppress).
+    if (this.db.isTransaction) return write()
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const result = write()
@@ -83,6 +90,7 @@ export class Archive {
   recordBatch(records) {
     return this.transaction(() => {
       const addSession = this.db.prepare('INSERT OR IGNORE INTO sessions VALUES (?, ?, ?, ?)')
+      const sessionPath = this.db.prepare('SELECT workspace FROM sessions WHERE id=?')
       const addTurn = this.db.prepare(
         'INSERT OR IGNORE INTO turns(session, number, time, question, reply, interrupted, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
@@ -92,6 +100,7 @@ export class Archive {
       for (const { session, workspace, title, turn, time, question, reply, interrupted, note = '' } of records) {
         const label = (title || question || reply).replace(/\s+/g, ' ').slice(0, 72)
         addSession.run(session, workspace, label, time)
+        if (sessionPath.get(session).workspace!==workspace) throw new Error('Session workspace mismatch')
         const inserted = addTurn.run(session, turn, time, question, reply, Number(interrupted), note)
         if (inserted.changes === 0) continue
         indexTurn.run(inserted.lastInsertRowid, ftsTerms(question + '\n' + (interrupted ? '' : reply)).join(' '),
@@ -105,9 +114,10 @@ export class Archive {
 
   list(workspace, limit = 10) {
     return this.db.prepare(`
-        SELECT s.id AS session, s.workspace, s.title, s.updated, COUNT(t.id) AS turns
+        SELECT s.id AS session, s.workspace, ${visibleTitle}, s.updated, COUNT(t.id) AS turns
         FROM sessions s JOIN turns t ON t.session = s.id
         WHERE (? IS NULL OR s.workspace = ?)
+        AND t.id NOT IN (SELECT turn_id FROM rd_hidden)
         GROUP BY s.id ORDER BY s.updated DESC LIMIT ?
       `).all(workspace, workspace, limit)
   }
@@ -117,6 +127,7 @@ export class Archive {
       SELECT t.number AS turn, t.time, t.question, t.reply, t.interrupted, t.note
       FROM turns t JOIN sessions s ON s.id = t.session
       WHERE (? IS NULL OR s.workspace = ?) AND t.session = ? AND t.number BETWEEN ? AND ?
+        AND t.id NOT IN (SELECT turn_id FROM rd_hidden)
       ORDER BY t.number
     `).all(workspace, workspace, session, first, last)
   }
@@ -129,14 +140,16 @@ export class Archive {
       FROM search_index JOIN turns t ON t.id = search_index.rowid
       JOIN sessions s ON s.id = t.session
       WHERE search_index MATCH ? AND (? IS NULL OR s.workspace = ?) AND s.id <> ?
+        AND t.id NOT IN (SELECT turn_id FROM rd_hidden)
       ORDER BY score, t.time DESC, t.id DESC LIMIT ?
     `).all(words.join(' OR '), workspace, workspace, exclude, limit).map(row => row.id)
   }
 
   matches(workspace, ids, query) {
     const read = this.db.prepare(`
-      SELECT t.id, t.session, t.number AS turn, t.time, t.question, t.reply, t.interrupted, t.note, s.title, s.workspace
+      SELECT t.id, t.session, t.number AS turn, t.time, t.question, t.reply, t.interrupted, t.note, ${visibleTitle}, s.workspace
       FROM turns t JOIN sessions s ON s.id = t.session WHERE t.id = ? AND (? IS NULL OR s.workspace = ?)
+        AND t.id NOT IN (SELECT turn_id FROM rd_hidden)
     `)
     return ids.map(id => read.get(id, workspace, workspace)).filter(Boolean).map(item => ({
       ...item,
@@ -152,13 +165,15 @@ export class Archive {
       FROM turns t JOIN sessions s ON s.id = t.session
       LEFT JOIN vectors v ON t.id = v.turn_id AND v.model = ?
       WHERE (? IS NULL OR s.workspace = ?) AND s.id <> ? AND v.turn_id IS NULL
+        AND t.id NOT IN (SELECT turn_id FROM rd_hidden)
       ORDER BY t.time DESC LIMIT ?
     `).all(model, workspace, workspace, exclude, limit)
   }
 
   saveVectors(model, rows, vectors) {
-    const write = this.db.prepare('INSERT OR IGNORE INTO vectors VALUES (?, ?, ?)')
-    this.transaction(() => rows.forEach((row, i) => write.run(row.id, model, JSON.stringify(vectors[i]))))
+    const write = this.db.prepare(`INSERT OR IGNORE INTO vectors
+      SELECT ?, ?, ? WHERE NOT EXISTS(SELECT 1 FROM rd_hidden WHERE turn_id=?)`)
+    this.transaction(() => rows.forEach((row, i) => write.run(row.id, model, JSON.stringify(vectors[i]),row.id)))
   }
 
   semantic(workspace, model, query, exclude, limit) {
@@ -166,6 +181,7 @@ export class Archive {
       SELECT t.id, v.vector FROM vectors v JOIN turns t ON t.id = v.turn_id
       JOIN sessions s ON s.id = t.session
       WHERE v.model = ? AND (? IS NULL OR s.workspace = ?) AND s.id <> ?
+        AND t.id NOT IN (SELECT turn_id FROM rd_hidden)
     `).iterate(model, workspace, workspace, exclude)
     const qnorm = Math.hypot(...query)
     if (!qnorm) return []

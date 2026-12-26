@@ -1,90 +1,90 @@
 # Recall Desk
 
-**面向常驻个人助理的本地记忆与跨 Agent 协作项目。**
+**给 DeepSeek Harness（DSH）用的跨会话记忆插件。** 换个对话，接着上次的项目继续聊。
 
-当前版本提供可以安装到 DeepSeek Harness (DSH) 的记忆插件。它自动归档聊天、回查以前的会话、导入旧聊天，并允许当前 Agent 自己整理有用的笔记。
+[下载桌面版插件 ZIP](https://github.com/fadailudeng/recall-desk/releases/download/v0.6.0/recall-desk-dsh-0.6.0.zip)　·　[下载命令行安装包](https://github.com/fadailudeng/recall-desk/releases/download/v0.6.0/recall-desk-dsh-0.6.0.tgz)　·　[版本说明与校验值](https://github.com/fadailudeng/recall-desk/releases/tag/v0.6.0)　·　[使用手册](docs/usage.md)
 
-最初的目标是让助手平时了解用户和项目的大概情况，需要细节时再回查历史原文。长期希望将这套记忆接入不同的 Agent，让常驻助手可以了解项目进度、定位原来的会话，并协助接续工作。
+比如，你先说“风铃项目每周打包成 ZIP”，几天后又改用 `tar.gz`，因为要保留 Linux 脚本的执行权限。新开对话时，助手能看到最新决定。追问“为什么改了”，它还能回查当时的原话。
 
-[阅读记忆方案的原理和演变过程](docs/origin.md)
+## 安装 0.6.0
 
-## 当前版本
+**直接用仓库地址安装**　打开 DSH 的 **插件 → 添加插件 → 安装第三方插件**，在“包名或地址”里粘贴下面这行，点击 **安装**。这种方式跟随仓库默认分支。
 
-`recall-desk-dsh` 0.2.0
-
-- 自动记录 DSH 聊天正文、工作区、会话 ID、回合编号及时间。
-- 一次性导入 DSH 历史会话，使用原会话与原回合编号去重。
-- 使用 SQLite FTS5 建立关键词索引，可选本机 Ollama 的 `bge-m3` 进行混合检索。
-- 默认自动回查当前工作区。明确要求时可以搜索所有工作区，并定位到原会话。
-- 当前 DSH 模型可通过工具查找记忆、读取邻近回合、整理简短笔记。
-
-## 安装 DSH 插件
-
-需要 Node.js 24 或更新版本。插件声明支持 `>=0.2.2-rc.5 <0.3.0` 的 DSH 宿主接口，使用 Node 内置 SQLite 等模块。
-
-下载或克隆本仓库。
-
-```bash
-git clone https://github.com/fadailudeng/recall-desk.git
+```text
+https://github.com/fadailudeng/recall-desk
 ```
 
-打开 DeepSeek Harness 桌面版，在 **插件 → 添加插件** 里选择克隆或解压后的仓库根目录，再启用 **recall-desk-dsh**。开启一个新会话开始使用。如插件页要求重启，重开 DSH。
+**用 ZIP 安装**　下载上面的 ZIP，完整解压到准备长期保留的目录。在同一个输入框粘贴解压后 `recall-desk-dsh` 文件夹的完整路径。打开该文件夹应该能直接看到 `package.json` 和 `cordis.patch.yml`。本地目录安装后请保留这个文件夹。
 
-也可以使用[打包好的插件](dist/recall-desk-dsh-0.2.0.tgz)，在仓库根目录运行下面的命令安装到 desktop 配置。
+按 DSH 提示重启，打开 **设置 → Recall Desk** 即可。想让助手了解安装前的聊天，点 **记忆库 → 一键导入旧会话**。默认扫描本机全部工作区，也可只选当前工作区。重复导入会跳过已有回合。原话按原工作区保存，导入过程不调用模型。
+
+<details>
+<summary>命令行安装、兼容性与旧版升级</summary>
+
+下载 `recall-desk-dsh-0.6.0.tgz` 后，在下载目录打开终端。先启动过一次 DSH 桌面版，然后完全退出，再运行下面的命令。
 
 ```powershell
-dsh plugin --profile desktop add ./dist/recall-desk-dsh-0.2.0.tgz
+dsh plugin --profile desktop add ./recall-desk-dsh-0.6.0.tgz --prefer-offline
 ```
 
-## 一次性导入旧会话
+插件需要 Node.js 24 或更新版本，声明支持的 DSH 范围为 `>=0.2.2-rc.5 <0.4.0`。本版在 Windows 和 DSH `0.3.0-rc.5` 上验证。无需额外 npm 运行依赖，也无需安装 Ollama。本地包仍可能触发 DSH 检查其他已装插件的依赖，缺少缓存时请允许联网。
 
-在仓库根目录打开 PowerShell，执行下面的命令。
+**升级旧版**　先完全退出 DSH 并备份记忆数据目录。保留原来的 `dataDir`，再更新插件。如桌面端提示已安装，按宿主提示先卸载旧插件再安装。避免同时运行两份插件写入同一数据库。首次加载会在本机补充索引，原有记录无需重复导入。
+
+**下载备用入口**　[仓库中的安装包](https://github.com/fadailudeng/recall-desk/tree/v0.6.0/dist) · [SHA-256 校验文件](https://github.com/fadailudeng/recall-desk/releases/download/v0.6.0/SHA256SUMS.txt)
+
+</details>
+
+## 试一次跨会话记忆
+
+1. 在一个工作区告诉助手“请记住，风铃项目每周用 ZIP 归档”。
+2. 在同一工作区新开对话，说“风铃项目改用 tar.gz 归档，因为需要保留 Linux 启动脚本的执行权限”。
+3. 再开一个对话，问“风铃项目用什么格式归档？为什么改过？”。
+4. 打开 **设置 → Recall Desk → 预览**，在四级看变化过程，在五级查原话。预览在本机运行，不消耗模型额度。
+
+| 记忆库与旧会话导入 | 四级预览与决策变化 |
+|:---:|:---:|
+| [![查看记忆条目、来源与一键导入入口](docs/images/memory.png)](docs/images/memory.png) | [![回顾风铃项目从 ZIP 改成 tar.gz 的过程](docs/images/timeline.png)](docs/images/timeline.png) |
+
+## 助手会读到多少
+
+默认每轮先带入少量个人偏好和项目线索，再由当前模型按需跳级。下表是**同一轮记忆正文的累计上限**，各层可以调整。
+
+| 层级 | 内容 | 默认上限（估算 token） |
+|---|---|---:|
+| 1 · 认知 | 常用偏好和重要线索 | 500 |
+| 2 · 经历 | 技能、习惯和近期经历 | 1,500 |
+| 3 · 项目 | 目标、当前决定和进度 | 3,000 |
+| 4 · 经过 | 历次变化、理由和来源 | 6,000 |
+| 5 · 原文 | 原始对话、相邻回合及分页 | 10,000 |
+
+- **重复和变化**　同一件事提过几次、实际发生几次分开统计。模型可以关联不同说法，保留变更前的记录。
+- **时效和遗忘**　过期日程和已解决的问题退出主动概要，历史仍可搜索。可手动改截止时间、问题进度、重要度和遗忘速度。
+- **判断和复查**　在用量栏点 **判断记录** 查看不记、新增、更新和重复。模型未提交有效判断时，符合条件的回合进入待复查列表。复查默认手动。
+- **用量**　工具定义、全局指令、模型输出和工具调用后的继续生成也会产生开销。开启 DeepSeek Flash 批量复查会另外发送请求。可选本机 Ollama 复查和 BGE-M3 检索。
+
+## 数据和隐私
+
+开启归档后，插件在本机保存明文 SQLite。默认数据库是 `~/.dsh/recall-desk/chat-memory.sqlite3`。设置过路径时，优先使用 `RECALL_DESK_DSH_DATA_DIR`，其次是插件 `dataDir`，再其次是 `DSH_HOME` 下的 `recall-desk`。
+
+- 个人概要默认按工作区隔离。使用云端模型时，带入的记忆和工具查询结果会随请求发给该模型。
+- 以 `/no-memory` 开头，可以跳过本轮插件归档和记忆带入。请勿在聊天中粘贴真实密钥。
+- 暂停使用可以恢复。彻底删除需核对关联范围，只影响本插件数据库，DSH 原始日志和外部备份仍存在。
+- 模型可能漏记、误判或错误关联。重要信息请核对原话，必要时手动编辑。
+
+[完整使用手册](docs/usage.md) · [0.6 验证记录与已知限制](https://github.com/fadailudeng/recall-desk/blob/v0.6.0/docs/verification-0.6.md) · [反馈问题](https://github.com/fadailudeng/recall-desk/issues)
+
+## 开发与验证
+
+在仓库根目录运行。以下命令只用合成数据。
 
 ```powershell
-$recallDshDir = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $HOME '.dsh' }
-$recallDataDir = if ($env:RECALL_DESK_DSH_DATA_DIR) { $env:RECALL_DESK_DSH_DATA_DIR } else { Join-Path $recallDshDir 'recall-desk' }
-node ./backfill.js $recallDataDir
+npm test
+npm run bench
+node ./test/tier-bench.js 100000
+npm run bench:local
 ```
 
-第一个参数是插件使用的数据目录。如果在插件配置中设置了 `dataDir`，请把同一个目录传给导入脚本。可加第二个参数指定 DSH 的 `sessions` 目录。脚本会读取每个会话的最新日志格式，保留原始会话与轮次，建立关键词索引。重复执行会自动跳过已存在的回合并保留已有笔记。
+使用命令行补导历史时执行 `node backfill.js <记忆数据目录> [DSH 会话目录]`。保留原数据目录，脚本按会话与回合去重，支持普通 JSONL 和 Zstandard 压缩日志。
 
-## 快速体验
-
-1. 在一个工作区发「请记住，温室周报用 ZIP 归档」。再发「更正一下，归档改用 tar.gz，请把这个决定整理进 Recall Desk」。
-2. 在同一个工作区打开新会话，问「上次确认的温室归档格式是什么？」。
-3. 需要核对细节时，可以说「用 Recall Desk 找到当时更正的原文，告诉我源会话和回合」。
-4. 跨工作区查找时，可以说「用 Recall Desk 搜索所有工作区」。
-
-本机已安装并运行 Ollama 的 `bge-m3` 时，可以让 Agent 进行语义搜索。关键词检索可以独立使用。
-
-## 原理
-
-聊天按回合归档到 SQLite，原文、时间、会话和工作区一起保存。关键词索引使用中文字符对、英文词与文件名，语义搜索按需生成向量。当前模型还可以将已确认的事实或决定整理成短笔记，随原文保存。
-
-自动回忆根据本轮用户消息检索当前工作区的其他会话，带回至多两段历史资料。需要继续查找时，Agent 能主动调用工具生成搜索词、检索新的候选，再按原始会话和回合读取邻近记录。
-
-| 工具 | 功能 |
-|---|---|
-| `recall_desk_list` | 列出已归档的近期会话 |
-| `recall_desk_search` | 检索原文与笔记，可选语义搜索 |
-| `recall_desk_read` | 指定会话和回合，回看前后内容 |
-| `recall_desk_remember` | 整理有用的事实、决定和待办 |
-
-列表、检索及原文回读支持 `scope: all`，用于明确要求的跨工作区查询。
-
-## 本地数据
-
-默认数据库为 `~/.dsh/recall-desk/chat-memory.sqlite3`，设置 `DSH_HOME` 时使用对应目录下的 `recall-desk`。可以用插件的 `dataDir` 配置或 `RECALL_DESK_DSH_DATA_DIR` 环境变量指定绝对路径。已有归档的用户可以继续指定原来的数据目录。`automaticRecall` 控制自动回查。
-
-归档和导入在本地完成。附件、工具详情、思考内容以及子代理日志仍可通过 DSH 原会话查看。如果当前 DSH 使用云端模型，它取回的记忆片段会随相应模型请求发送。
-
-## 项目历史与实验
-
-早期通用 JSON 检索原型及合成示例仍可运行。进入 `prototype/` 后可以使用 Python 3.10+ 直接运行 `python evaluate_demo.py`。
-
-- [原型使用说明](prototype/README.md)
-- [从记忆检索到电脑 Bot 的最初构想](docs/origin.md)
-- [系统设计与后续方向](docs/design.md)
-- [检索实验与 DSH 插件验证](docs/experiments.md)
-
-长期个人概要、项目状态、任务派发和常驻桌面助手是后续研究方向。
+[设计与路线](https://github.com/fadailudeng/recall-desk/blob/v0.6.0/docs/design.md) · [早期构想](https://github.com/fadailudeng/recall-desk/blob/v0.6.0/docs/origin.md) · [检索原型](https://github.com/fadailudeng/recall-desk/tree/v0.6.0/prototype) · [历次验证与实验](https://github.com/fadailudeng/recall-desk/tree/v0.6.0/docs)
