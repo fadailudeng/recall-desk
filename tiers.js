@@ -1,8 +1,8 @@
-// Reading is deliberately separate from interpretation. The first view does
-// not depend on the user's wording. Deeper reads are selected by the model.
+// First-level facts are not selected by question keywords. On a read-only
+// turn there is no housekeeping action to offer. The model picks deeper reads.
 import { ceiling, STATES, activity, tokens, DAY } from './settings.js'
 import { levelOf } from './curation.js'
-import { redact, safe, privateTurn, noRecall, forgetIntent, personalSlot, projectOf } from './extract.js'
+import { redact, safe, privateTurn, noRecall, forgetIntent, personalSlot, projectOf, readOnlyTurn } from './extract.js'
 import { byWords, rawTurn, trace, turnState } from './retrieval.js'
 import { familyKey } from './schema.js'
 import { historical, datedText, phaseLabel, stage, untilLabel, localDay } from './lifetime.js'
@@ -151,7 +151,7 @@ export function overview(mem,{workspace:ws,query='',session='',now=mem.clock(),p
   const cap=ceiling(cfg,1)
   if (!cfg.automaticRecall || !cap || privateTurn(query) || noRecall(query) || forgetIntent(query)) return blank()
   const entries=directory(mem,ws,session,now)
-  const review=capacity(mem,ws,entries,now)
+  const review=readOnlyTurn(query)?null:capacity(mem,ws,entries,now)
   const header='【Recall Desk 一级·仅供参考】'
   const lines=[header]
   const facts=[],pending=[],selected=new Set()
@@ -227,10 +227,21 @@ export function noteReview(mem,ws,level) {
 const refs=(query,c)=>uniq(Array.from(query.matchAll(new RegExp('(?:^|[^A-Za-z0-9])'+c+'(\\d+)(?![A-Za-z0-9])','ig')),x=>Number(x[1])))
   .filter(n=>Number.isSafeInteger(n)&&n>0).slice(0,12)
 
+// The model may send several phrasings in one query. Keep at most four
+// unique branches, preserving the first spelling for evidence snippets.
+export function queryParts(text) {
+  const parts=new Map()
+  for (const term of text.split(/[\n，,；;、|｜]/).map(t=>t.trim()).filter(Boolean)) {
+    const key=term.normalize('NFKC').toLowerCase().replace(/\s+/g,' ')
+    if (!parts.has(key)) parts.set(key,term)
+    if (parts.size===4) break
+  }
+  return [...parts.values()]
+}
 function lookupRows(mem,ws,session,q,ids,now,level,previous) {
   const projects=ws?mem.projects(ws,500):[]
   const project=projectOf(q,projects)
-  const terms=uniq([q,...q.split(/[\n，,；;、|]/).map(x=>x.trim()).filter(x=>x.length>=2)]).slice(0,6)
+  const terms=uniq([q,...queryParts(q).filter(x=>x.length>=2)])
   const pool=new Map()
   const add=(x,weight)=>{
     if (x && historical(x,now) && !ids.includes(x.id) && (!q || weight<200)) return
@@ -294,7 +305,7 @@ function recordOf(mem,f,ws,level,now) {
     const sequence=mem.history(f.id,f.workspace,10)
     if (sequence.length>1) data.history=sequence.map(x=>({id:'M'+x.id,when:date(x.updated),
       status:stage(x,now),text:x.guarded===2 || x.depth===5?'仅回查原文':datedText(line(x.body),x),
-      ...(x.mentions>1?{mentions:x.mentions,occurrences:x.occurrences}:{}),
+      ...(x.mentions>1 || x.occurrences>1?{mentions:x.mentions,occurrences:x.occurrences}:{}),
       ...(x.reasons.length?{reasons:x.reasons.map(line)}:{}),sources:x.origins.map(o=>'T'+o.id)}))
     else {
       const reasons=mem.reasons(f.id)
@@ -303,8 +314,8 @@ function recordOf(mem,f,ws,level,now) {
     data.sources=mem.origins(f.id,4).map(o=>'T'+o.id)
     const stats=issueStats(mem,f)
     if (stats.mentions>1 || stats.occurrences) Object.assign(data,stats)
-    if (sequence.some(x=>x.id===f.id && x.mentions>1)) data.evidence=mentionList(mem,f.id,5).filter(x=>safe(x.quote)).map(x=>({
-      id:x.source,when:date(x.time),quote:short(line(x.quote),120),newEvent:x.occurrence}))
+    if (sequence.some(x=>x.id===f.id && (x.mentions>1 || x.occurrences>1 || stats.mentions>1))) data.evidence=mentionList(mem,f.id,5).filter(x=>safe(x.quote)).map(x=>({
+      id:x.source,when:date(x.time),quote:short(line(x.quote),120),newEvent:x.occurrence,eventCount:x.eventCount,...(x.eventType!=null?{eventType:x.eventType}:{})}))
   }
   if (ws===null) data.workspace=redact(f.workspace)
   return data
@@ -326,7 +337,7 @@ function pack(level,capacity,received) {
     return true
   }
   function finish(extra={}) {
-    const body=data.items.length||repeated.size?data:{...data,notice:'没有符合条件的可见资料，或剩余额度不足。'}
+    const body=data.items.length||repeated.size||data.notice?data:{...data,notice:'没有符合条件的可见资料，或剩余额度不足。'}
     if (repeated.size) {
       const labels=[...repeated]
       if (tokens(json({...body,alreadyRead:labels}))<=capacity) body.alreadyRead=labels
@@ -337,11 +348,12 @@ function pack(level,capacity,received) {
   return {add,finish,data}
 }
 
-export function readLevel(mem,{workspace:ws,session='',level,query='',remaining,previous={},vectors=[],offset=0,now=mem.clock(),received}) {
+export function readLevel(mem,{workspace:ws,session='',level,query='',remaining,previous={},vectors=[],offset=0,now=mem.clock(),received,userOnly=false}) {
   const max=Math.max(0,Math.min(remaining??Infinity,ceiling(mem.cfg,level)))
   const out=pack(level,max,received)
   if (max<32 || ![2,3,4,5].includes(level)) return out.finish()
-  const q=query.trim().slice(0,360)
+  const branches=queryParts(query.trim().slice(0,360))
+  const q=branches.join(' | ')
   const ids=refs(q,'M')
   if (level===5) {
     const originals=refs(q,'T')
@@ -349,7 +361,7 @@ export function readLevel(mem,{workspace:ws,session='',level,query='',remaining,
       const id=originals[0],r=rawTurn(mem,ws,id)
       if (r) {
         const user=redact(r.question),assistant=r.interrupted?'':redact(r.reply)
-        const content='用户原话\n'+user+(assistant?'\n助手回复\n'+assistant:'')+(r.note?'\n助手笔记\n'+redact(r.note):'')
+        const content='用户原话\n'+user+(!userOnly && assistant?'\n助手回复\n'+assistant:'')+(!userOnly && r.note?'\n助手笔记\n'+redact(r.note):'')
         const source={id:'T'+id,session:r.session,turn:r.number,when:date(r.time),
           ...turnState(mem,id,now).metadata,
           ...(r.framed?{context:'可能是引用或玩笑'}:{}),...(r.interrupted?{interrupted:true}:{})}
@@ -368,7 +380,7 @@ export function readLevel(mem,{workspace:ws,session='',level,query='',remaining,
       return out.finish()
     }
     const anchors=ids.length?ids:(previous.focus||[])
-    const parts=q.split(/[，,；;、|\n]/).map(x=>x.trim()).filter(x=>x.length>=2&&!/^[MT]\d+$/i.test(x))
+    const parts=branches.filter(x=>x.length>=2&&!/^[MT]\d+$/i.test(x))
     const transient=temporary(mem,ws,now).filter(x=>anchors.includes(x.id)).flatMap(x=>mem.origins(x.id,1).map(o=>o.id))
     const recentSources=ws && !originals.length && !ids.length && (!q || /近期|最近|困难|不便|困扰/.test(q))
       ? mem.sql(`SELECT t.id FROM turns t JOIN sessions s ON t.session=s.id
@@ -378,13 +390,14 @@ export function readLevel(mem,{workspace:ws,session='',level,query='',remaining,
           ORDER BY t.id DESC LIMIT 3`).all(ws,session).map(x=>x.id) : []
     const source=trace(mem,{workspace:ws,query:q||'原话',exclude:session,project:ws?projectOf(q,mem.projects(ws,500)):'',
       facts:anchors,turns:originals.length?originals:[...transient,...recentSources,...(ids.length?[]:[...(previous.turns||[]),...(previous.queued||[])])],
-      queries:parts.length>1?parts.slice(0,4):[],vectors,budget:Math.max(0,max-32),compact:max<1200})
+      queries:branches.length>1?parts:[],vectors,userOnly,budget:Math.max(0,max-32),compact:max<1200})
     out.data.gaps=source.gaps
     for (const [i,packet] of source.evidence.entries()) {
       const id=source.ids[i]
       out.add({id:'T'+id,...packet},null,id)
     }
-    return out.finish({rounds:source.rounds})
+    if (!source.candidates) out.data.notice='没有找到原文。请勿重复相同查询，无其他线索就回答不知道。'
+    return out.finish({rounds:source.rounds,noHits:!source.candidates})
   }
   const {rows,project}=lookupRows(mem,ws,session,q,ids,now,level,previous)
   if (level>=3 && project) out.add({name:project.name,aliases:project.aliases,goal:line(project.goal),location:line(project.location)})

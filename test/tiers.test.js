@@ -55,16 +55,22 @@ test('a single tool is available without a keyword. No access on private or proh
     mask(agent,q,defaults)
   }
   assert.equal(hidden.length,1)
-  assert.equal(hidden[0].length,5)
+  assert.equal(hidden[0].length,6)
+  assert.ok(hidden[0].includes('recall_desk_lookup'))
   assert.ok(!hidden[0].includes('recall_desk'))
   for (const q of ['/no-memory 今晚我看展览','这轮请不要记住我。','不要用工具','不考虑我的背景给个建议。']) {
     assert.equal(available('recall_desk',q,defaults),false,q)
     mask(agent,q,defaults)
   }
   assert.equal(hidden[1],'dispose')
-  assert.equal(hidden[2].length,6)
+  assert.equal(hidden[2].length,7)
   mask(agent,'正常对话',defaults)
-  assert.equal(hidden[4].length,5)
+  assert.equal(hidden[4].length,6)
+  mask(agent,'我以前说过什么？',defaults)
+  assert.equal(hidden[5],'dispose')
+  assert.equal(hidden[6].length,6)
+  assert.ok(hidden[6].includes('recall_desk'))
+  assert.ok(!hidden[6].includes('recall_desk_lookup'))
 })
 
 test('agent mode never invents a durable fact from a high-scoring joke without a model decision',async t=>{
@@ -330,7 +336,7 @@ test('a missed experience can be added only from user evidence just read at L5, 
   const quote='那次等了五个小时，出门看不到打印机进度。'
   const suggestion='可以用工具查看状态。'
   write(quote,{session:'true-origin',reply:suggestion})
-  const ask=begin('原话怎么说？')
+  const ask=begin('原话怎么说？也请补记这段经历。')
   const item={quote,kind:'event',score:82,confidence:95}
   assert.equal((await ask.call({save:[item]})).queued,0)
   const r=await ask.call({level:5,query:'T1'})

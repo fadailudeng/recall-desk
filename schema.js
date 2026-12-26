@@ -66,7 +66,7 @@ export function migrate(db) {
     CREATE TABLE IF NOT EXISTS rd_mentions(
       fact_id INTEGER NOT NULL REFERENCES rd_facts(id) ON DELETE CASCADE,
       turn_id INTEGER NOT NULL REFERENCES turns(id), word_key TEXT NOT NULL,
-      start INTEGER NOT NULL, length INTEGER NOT NULL, occurrence INTEGER NOT NULL DEFAULT 0,
+      start INTEGER NOT NULL, length INTEGER NOT NULL, occurrence INTEGER NOT NULL DEFAULT 0, event_type INTEGER,
       PRIMARY KEY(fact_id,turn_id)
     );
     CREATE INDEX IF NOT EXISTS rd_mentioned ON rd_mentions(word_key,fact_id);
@@ -121,6 +121,16 @@ export function migrate(db) {
   `)
   // Support the development snapshots that preceded confidence scoring.
   const columns = new Set(db.prepare('PRAGMA table_info(rd_facts)').all().map(x=>x.name))
+  // The existing occurrence INTEGER is already suitable for per-turn
+  // increments. NULL leaves historical relationship labels unspecified.
+  if (!db.prepare('PRAGMA table_info(rd_mentions)').all().some(x=>x.name==='event_type')) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if (!db.prepare('PRAGMA table_info(rd_mentions)').all().some(x=>x.name==='event_type'))
+        db.exec('ALTER TABLE rd_mentions ADD COLUMN event_type INTEGER')
+      db.exec('COMMIT')
+    } catch(e) { db.exec('ROLLBACK');throw e }
+  }
   if (!db.prepare('PRAGMA table_info(rd_decisions)').all().some(x=>x.name==='reported')) db.exec('ALTER TABLE rd_decisions ADD COLUMN reported TEXT')
   if (!db.prepare('PRAGMA table_info(rd_block_keys)').all().some(x=>x.name==='width')) db.exec('ALTER TABLE rd_block_keys ADD COLUMN width INTEGER NOT NULL DEFAULT 0')
   if (!columns.has('confidence')) db.exec('ALTER TABLE rd_facts ADD COLUMN confidence INTEGER NOT NULL DEFAULT 70')

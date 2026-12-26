@@ -1,5 +1,5 @@
 import { extract, associations, labels, normalized, projectOf, safe, privateTurn, personalSlot, banter,
-  forgetIntent, workspaceName, redact, authored } from './extract.js'
+  forgetIntent, workspaceName, redact, authored, readOnlyTurn } from './extract.js'
 import { confidence, eligible, observations, keepSlot, isReason } from './judgment.js'
 import { DAY, activity, settings, tokens, GROUPS, STATES } from './settings.js'
 import { ftsTerms } from './store.js'
@@ -8,6 +8,7 @@ import { wordKey, meaningKey, topicKey, rememberMention, targetFor, exact, menti
 import { validity, deadline, historical, expired, stage, localMinute, PHASES } from './lifetime.js'
 import { describeCard, judgments, levelOf, reconcile, setLevel, evidenceSource } from './curation.js'
 import { blocked, blockImport, counts, impact, resume, suppress } from './privacy.js'
+import { UNCERTAIN } from './events.js'
 import { finishDecision, completeQueued, writeDecision } from './decisions.js'
 
 const bool = value => value ? 1 : 0
@@ -190,6 +191,7 @@ export class Memory {
     const phase=input.phase||''
     if ((phase && !Object.hasOwn(PHASES,phase)) || (validUntil!=null && !Number.isSafeInteger(validUntil)))
       throw new RangeError('请检查问题进度或有效期')
+    if (input.eventType===UNCERTAIN) return
     if (input.agent && !input.same && !input.replace && !input.reviewed) exact(this,workspace,input)
     if (input.agent && !reconcile(this,input,workspace)) return
     const slot = input.agent ? (input.slot||'') : keepSlot(kind,state,speaker,body,input.slot)
@@ -492,9 +494,14 @@ export class Memory {
     if (framed) this.sql('INSERT OR REPLACE INTO rd_framed VALUES (?,?)').run(id,remaining)
     if (!historic && cfg.mode==='agent') {
       const pending=[]
-      if (cfg.automaticMemory && !interrupted && decisions) {
-        judgments(this,workspace,decisions)
+      if (cfg.automaticMemory && !interrupted && decisions && readOnlyTurn(raw)) {
+        // Keep the archive and a local receipt. A question supplies no
+        // observation, useful-use credit, backfill, movement or review work.
+        finishDecision(this,row,decisions,[],[],framed)
+      } else if (cfg.automaticMemory && !interrupted && decisions) {
         const actions=decisions.saves??[]
+        const uncertain=actions.some(x=>x.eventType===UNCERTAIN)
+        if (!uncertain) judgments(this,workspace,decisions)
         const applied=[]
         const apply=(item,source)=>{
             if (!this.add(item,source)) return
@@ -503,12 +510,13 @@ export class Memory {
               writeDecision(this,source,{codes:[item.outcome],status:'written',via:'rescue'})
             }
         }
-        if (!framed) this.connectReason(row)
+        if (!framed && !uncertain) this.connectReason(row)
         if (!framed && !actions.length && decisions.replyCode!==0 && decisions.toolCode!==0 && !decisions.invalidSave) {
           const repeated=repeatedTurn(this,workspace,question)
           if (repeated) apply(repeated,row)
         }
         for (const item of actions) {
+          if (item.eventType===UNCERTAIN) continue
           if (item.fromTurn) {
             const source=evidenceSource(this,workspace,item.fromTurn)
             if (source && item.agent && !item.replace && source.question.includes(item.text) &&
@@ -535,7 +543,7 @@ export class Memory {
       if (cfg.automaticMemory) this.countBatch(workspace,raw,reply)
       return
     }
-    if (!cfg.automaticMemory || !question.trim()) {
+    if (!cfg.automaticMemory || !question.trim() || (historic && cfg.mode==='agent' && readOnlyTurn(raw))) {
       mark.run(id,null,null,0)
       return
     }

@@ -209,6 +209,52 @@ function isQuestion(text) {
   return /[?？]\s*$|(?:吗|咋办|怎么办|好不好|怎么回事|是什么|怎么样|是不是|如何|什么意思|怎么做|有谁|多少|要不要|有没有|怎么用|为什么|是不是这样)[啊呀呢吧嘛了]*[。！!]?$|^(?:请问|介绍一下|你知道|帮我查|你觉得|我想问|what |who |how |can you |why )/i.test(text)
 }
 
+// A narrow evidence boundary for the agent. Never route on an interest,
+// product or subject name. Uncertain or mixed turns retain the full tool.
+const directLookup=/^(?:(?:麻烦|请|帮我|给我|你|再|能否|能不能|能|可以|一下|回去)\s*)*(?:回忆|回查|查一下|查查|查询|查找|复述|还记得|记不记得|找出|检索|搜一下|找一下|告诉我)(?!并记住)|^(?:look up|recall|remind me|do you remember)\b/i
+const asking=/(?:什么|哪(?:个|些|里|儿|种|一|所|门|天|时|次|年|月|方面|条|位|类|款|步|家)|多(?:久|少|长时间)|几(?:个|次|点|天|时|年|月|号|种|分钟|小时)|谁|何时|何处|是否|是不是|吗[？?。]?$|^\s*(?:what|which|when|where|why|how|who|did i|have i|am i|do i|was i)\b)/i
+const recallSubject=/(?:我|上[次回周月]|之前|先前|当时|以前|最[后近]|原[话文]|历史|那[次个天]|曾经|记得|项目|进度|记忆|[TM]\d+\b|\bmy\b|\bprevious\b)/i
+const responseForm=/^(?:(?:请|只|仅|就|直接|简短|简要|用|给我|附上|附|需要|麻烦|务必|不要|别|无需|不必)\s*)*(?:(?:回答|回复|答|说|写出|输出|给出|列出|附上|引用|告诉我|保留|提供|概括|总结|解释|复述|贴出|原[话文]|逐字|一句话|[0-9一二三四五六七八九十百]+字|[一两]句|展开|多说|猜|编造)|(?:我)?(?:当时|之前|说过的).{0,14}原[话文]|(?:如果|若)?不(?:确定|知道|清楚|记得)(?:就|时|的话|请)|(?:请)?据实)|^(?:just|only|please (?:answer|quote))\b/i
+const embedded=/^(?:其实|最近|现在|以前|上次|之前|目前|原来)?我(?:们)?(?:还|也|很|并|一直|已经|也还|以前|最近|刚|仍然)?(?:不(?:知道|清楚|确定|记得|懂|理解|明白)|没(?:搞懂|弄清|想好)|喜欢|讨厌|习惯|在研究|正在|希望|决定|确认|打算|的目标是|想学|想研究)/
+const evidenceRequest=/(?:请|你|帮我|顺便|麻烦|也|再|给我|能不能|能否|可以|要|^)(?:记住|记录|补记|保存|记下|更新记忆|改成|更正|删除|忘掉|暂停|停用)|\b(?:remember that|save this|please remember|update my)\b/i
+
+function askingClause(s) {
+  if (directLookup.test(s)) return true
+  if (embedded.test(s)&&!/[?？]$/.test(s)) return false
+  const about=recallSubject.test(s)
+  return asking.test(s) && (isQuestion(s)||about) ||
+    about && (/[?？]$/.test(s) || /(?:怎么说|怎么变|到哪|是啥|还记得|记不记得|对不对|对吗|对吧|呢[。!！]?$)/.test(s))
+}
+
+const clauses=text=>text.split(/(?<=[。！？!?；;])|(?<=\.)\s+(?=[A-Z])|[，,\n]/u).map(x=>x.trim()).filter(Boolean)
+export function readOnlyTurn(text) {
+  if (!text || text.length>1800 || evidenceRequest.test(text) || explicit(text) || /```/.test(text)) return false
+  let asked=false
+  if (/^[^。！？!?；;，,\n]+[，,]\s*(?:对不对|是吗|是这样吗|没错吧|对吧|对吗|是不是)[?？。]?$/.test(text.trim())) return true
+  for (const part of clauses(text)) {
+    if (askingClause(part)) asked=true
+    else if (!responseForm.test(part)) return false
+  }
+  return asked
+}
+
+// Reject a cropped question even if its last '?' is missing from the
+// model's quote. In mixed turns a complete assertion can still be saved.
+export function questionEvidence(text,quote) {
+  if (!text || !quote) return false
+  if (readOnlyTurn(text)) return true
+  let attempts=0
+  for (let i=text.indexOf(quote);i!==-1&&attempts++<16;i=text.indexOf(quote,i+1)) {
+    const left=text.slice(Math.max(0,i-900),i).split(/[。！？!?；;，,\n]|(?<=\.)\s+/).at(-1)
+    const rest=text.slice(i+quote.length,i+quote.length+900)
+    const right=/[。！？!?；;，,\n.]$/.test(quote)?'':rest.split(/\.\s+(?=[A-Z])/,1)[0].match(/^[^。！？!?；;，,\n]*[?？]?/)[0]
+    const span=(left+quote+right).trim()
+    if (!clauses(span).some(x=>askingClause(x)||/[?？]$/.test(x))) return false
+    if (right && statementBeforeQuestion(span).includes(quote) && !askingClause(quote)) return false
+  }
+  return true
+}
+
 function statementBeforeQuestion(text) {
   if (/^(?:如果|假[设如]|我是不|我是[谁什么]|你|请|帮我|为什么|怎么|能不能|是否|能否|假装|[“「"'])/.test(text)) return ''
   if (!/^(?:[嗯唔啊哦诶，, ]{0,6}|(?:其实|现在|目前|之前|最近|平时|首先|先说一下|背景是|补充一下)[，, ]?)(?:我|本人|咱们|我的|咱|我们|I\b)/i.test(text)) return ''

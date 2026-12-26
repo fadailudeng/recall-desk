@@ -130,9 +130,36 @@ test('0.4 DSH hook: the model controls writing, jumps to L5 and leaves a single 
   assert.equal(requests.length,0)
 })
 
+test('agent exposes one compact lookup schema, rejects a stale mutator and keeps mixed turns writable',async t=>{
+  const {m,make,tools}=harness(t,{mode:'agent'})
+  const h=make('read-only')
+  const q='我上周用手绘地图做了寻宝路线。'
+  await h.start(q)
+  const f=await h.tool('desk',{save:[{kind:'skill',quote:q,score:80,confidence:92}]})
+  assert.equal(f.queued,1)
+  h.finish()
+  await h.start('我上周做了什么？')
+  assert.deepEqual(Object.keys(tools.get('recall_desk_lookup').parameters.properties).sort(),['level','offset','query','scope'])
+  const stale=await h.tool('desk',{save:[{quote:q,same:1}]})
+  assert.ok(stale.notice)
+  const r=await h.tool('lookup',{level:5,query:'M1 | 手绘地图',used:[1],save:[{quote:q,same:1}]})
+  assert.ok(r.items.some(x=>x.user===q))
+  h.finish()
+  const current=m.sql('SELECT observations,score,uses FROM rd_facts WHERE id=1').get()
+  assert.deepEqual([current.observations,current.score,current.uses],[1,80,0])
+  const row=m.sql('SELECT via,status FROM rd_decisions ORDER BY turn_id DESC LIMIT 1').get()
+  assert.deepEqual([row.via,row.status],['read','skip'])
+  const n='我昨天开始学习折纸。'
+  await h.start(n+'上周学过哪些？')
+  assert.ok((await h.tool('lookup',{level:5,query:'地图'})).notice)
+  assert.equal((await h.tool('desk',{save:[{kind:'skill',quote:n,score:81,confidence:95}]})).queued,1)
+  h.finish()
+})
+
 test('DSH hook: pre-step injects once, does not archive itself, accepts multiple notes, honors private actions',async t=>{
   const {make,m,requests,a,tools}=harness(t)
-  assert.equal(tools.size,6)
+  assert.equal(tools.size,7)
+  assert.equal(available('recall_desk_lookup','上次做了什么？',m.cfg),false)
   const early=make('early')
   await early.start('请记住，雾岚项目的归档格式改为 tar.gz。')
   assert.ok((await early.tool('remember',{note:'验证解压权限。'})).queued)

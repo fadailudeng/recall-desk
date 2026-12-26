@@ -43,7 +43,7 @@ function page(mem,workspace,args) {
     .all(...params,actualPage*24).map(r=>{
       const stats=issueStats(mem,r)
       return {...describe(r,mem.cfg,now),...stats,untilLabel:untilLabel(r.valid_until),origins:mem.origins(r.id,6),
-        hasTimeline:r.status!=='paused' && (stats.mentions>1 || !!r.slot && mem.history(r.id,workspace,2).length>1),
+        hasTimeline:r.status!=='paused' && (stats.mentions>1 || stats.occurrences>1 || !!r.slot && mem.history(r.id,workspace,2).length>1),
         sharedByProfile:r.shared===0 && globalCandidate(r,mem.cfg,now)}
     })
   const counts=mem.sql(`SELECT count(*) AS total,coalesce(sum(${filters.active}),0) AS active,
@@ -122,7 +122,7 @@ export function manage(mem,worker,args) {
       return mem.history(id,workspace,50).map(f=>({
         id:f.id,body:f.body,updated:f.updated,status:f.status,reasons:f.reasons,origins:f.origins,state:f.state,
         stage:stage(f,mem.clock()),mentions:f.mentions,occurrences:f.occurrences,
-        evidence:f.mentions>1?mentionList(mem,f.id,12).map(e=>({...e,quote:redact(e.quote)})):[]
+        evidence:f.mentions?mentionList(mem,f.id,12).map(e=>({...e,quote:redact(e.quote)})):[]
       }))
     case 'impact': return mem.previewRemoval(id,workspace)
     case 'forget':

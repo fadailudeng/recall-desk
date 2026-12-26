@@ -3,7 +3,7 @@
 // not general semantic entailment.
 const negative=/(?:不|别|拒绝|禁止|反对|讨厌|还没|没(?:法|有|学|用|做|掌握|写|懂|接触|试)|无法|未(?:曾|能|会|学|做|完成|接触)|从未|无意|避免|勿|并非|\b(?:never|not|no|dislike|without|cannot)\b|n['’]t\b)/i
 const limited=/(?:仅|才开始|只(?:有|用|在|写|学|会|做|能|是|要|需要|看|想)|初学|新手|刚接触|入门|一点|基础|还在学|尝试|可能|希望|也许|假如|如果|除非|的时候|时才|曾经|以前|\b(?:only|beginner|might|sometimes|used to)\b)/i
-const mastery=/精通|擅长|熟练|掌握|专家|专业级|非常熟悉|经验丰富|\b(?:expert|mastered|fluent|proficient)\b/i
+const mastery=/精通|擅长|熟练|掌握|专家|老手|高手|资深|专业级|非常熟悉|经验丰富|\b(?:expert|mastered|fluent|proficient)\b/i
 const boundaries=/[。！？!?\n；;]/
 const adjacent=/[，,：:。！？!?\n；;\s]/
 

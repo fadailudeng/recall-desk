@@ -29,6 +29,11 @@ export function byWords(mem, ws, query, limit = 32, includeHistory=false) {
 export function turnState(mem,id,now=mem.clock()) {
   const statuses=new Set()
   let inactive=false
+  const decision=mem.sql("SELECT status FROM rd_decisions WHERE turn_id=? AND reason='event'").get(id)
+  if (decision) {
+    statuses.add('含待确认事件，不据此推断次数')
+    inactive=decision.status==='uncertain'
+  }
   const refs=mem.sql(`SELECT f.* FROM rd_origins o JOIN rd_facts f ON f.id=o.fact_id
     WHERE o.turn_id=? AND f.status<>'paused' AND
       (f.valid_until IS NOT NULL OR f.phase<>'' OR f.status='retired' OR f.guarded=2)`).all(id)
@@ -150,7 +155,16 @@ function rankSources(mem, ws, query, exclude, alternatives, references, vectors,
 
 // First protect independent evidence (esp. user statements and corrections),
 // then spend remaining places on other high-scoring results.
-function diverse(ranked, query, limit) {
+// Without an explicit reservation one popular spelling can occupy all
+// centers and displace the only evidence for another model-supplied clue.
+// Only reserve literal user matches; relevance and scope have already run.
+function branchHits(rows,queries) {
+  if (queries.length<2) return []
+  return queries.slice(0,4).map(q=>q.toLowerCase().split(/\s+/).filter(s=>s.length>1&&!/^[mt]\d+$/.test(s)))
+    .filter(words=>words.length).map(words=>rows.find(x=>!x.row.framed &&
+      words.every(w=>x.row.question.toLowerCase().includes(w)))).filter(Boolean)
+}
+function diverse(ranked, query, limit, queries=[]) {
   const chosen = new Map()
   function pick(entry) { if (entry && chosen.size < limit) chosen.set(entry.row.id, entry) }
   const strict = ranked.filter(x => x.onTopic)
@@ -161,6 +175,7 @@ function diverse(ranked, query, limit) {
     }
   }
   pick(strict.filter(x=>x.corrected).sort((a,b)=>b.row.time-a.row.time)[0])
+  for (const hit of branchHits(strict,queries)) pick(hit)
   pick(strict.find(x=>x.intentional))
   pick(strict.find(x=>IDENTIFIER.test(x.row.question+' '+x.row.reply)))
   for (const x of strict) pick(x)
@@ -200,16 +215,16 @@ function snippet(text, query, size, reason) {
   return excerpt(value,query,size)
 }
 
-export function evidence(row, query, {compact=false,wide=false,reason=false} = {}) {
+export function evidence(row, query, {compact=false,wide=false,reason=false,userOnly=false} = {}) {
   const user = snippet(row.question,query,compact ? 195 : 460,reason)
-  const assistant = row.interrupted ? '' : snippet(row.reply,query,compact ? 220 : 650,reason)
-  const note = snippet(row.note,query,compact ? 100 : 260,false)
+  const assistant = userOnly || row.interrupted ? '' : snippet(row.reply,query,compact ? 220 : 650,reason)
+  const note = userOnly ? '' : snippet(row.note,query,compact ? 100 : 260,false)
   return {session:row.session,turn:row.number, time:row.time,
     ...(row.framed ? {context:'含引用、示例或玩笑，不应当作用户的事实。'} : {}),
     ...(wide ? {workspace:redact(row.workspace)} : {}),
     user, ...(assistant ? {assistant} : {}), ...(note ? {note} : {}),
     ...(row.interrupted ? {interrupted:true} : {}),
-    ...(row.question.length > user.length || (!row.interrupted && row.reply.length > assistant.length) || row.note.length > note.length
+    ...(row.question.length > user.length || (!userOnly && ((!row.interrupted && row.reply.length > assistant.length) || row.note.length > note.length))
       ? {truncated:true} : {}) }
 }
 
@@ -217,7 +232,7 @@ export function evidence(row, query, {compact=false,wide=false,reason=false} = {
 // even when a summary exists, expand only connected hits, and never throw away
 // earlier candidates. Assessment is heuristic; the caller still evaluates evidence.
 export function trace(mem, {workspace,query,exclude='',project='',facts=[],turns=[],queries=[],vectors=[],
-  budget=mem.cfg.readingBudget,compact=false,automatic=false}) {
+  budget=mem.cfg.readingBudget,compact=false,automatic=false,userOnly=false}) {
   const ws = workspace
   const anchors = new Set(turns.slice(0,6))
   const seeds = new Set()
@@ -262,7 +277,7 @@ export function trace(mem, {workspace,query,exclude='',project='',facts=[],turns
     if (!prev || prev.score<score) pool.set(row.id,{row,score,center})
   }
   function scan(radius) {
-    for (const x of diverse(ranked.filter(x=>x.onTopic || x.explicit),query,6)) {
+    for (const x of diverse(ranked.filter(x=>x.onTopic || x.explicit),query,6,queries)) {
       if (!x.onTopic) continue
       if (automatic && (x.row.framed || banter(x.row.question)) && !/玩笑|梗|段子|笑话|示例|举例|引用|角色扮演/.test(query)) continue
       if (automatic && !x.explicit && !project && !aboutMe(query) && !topicTerms.length) continue
@@ -339,13 +354,14 @@ export function trace(mem, {workspace,query,exclude='',project='',facts=[],turns
   const sorted = [...pool.values()].sort((a,b)=>b.score-a.score || b.row.time-a.row.time)
   const preferred = [sorted.find(x=>original.has(x.row.id)),
     sorted.filter(x=>correction(x.row)).sort((a,b)=>b.row.time-a.row.time)[0],
+    ...branchHits(sorted.filter(x=>x.center),queries),
     needsId && sorted.find(x=>IDENTIFIER.test(x.row.question+' '+(x.row.interrupted?'':x.row.reply))),
     needsReason && sorted.find(x=>REASON.test(x.row.question+' '+(x.row.interrupted?'':x.row.reply))), ...sorted]
   const selected = new Map()
   let used = 0
   for (const item of preferred) {
     if (!item || selected.has(item.row.id)) continue
-    const packet = evidence(item.row,query,{compact,wide:ws===null,reason:needsReason})
+    const packet = evidence(item.row,query,{compact,wide:ws===null,reason:needsReason,userOnly})
     Object.assign(packet,state(item.row.id).metadata)
     const price = tokens(JSON.stringify(packet)) + 2
     if (used + price > budget) {stop='阅读预算不足';continue}

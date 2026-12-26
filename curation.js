@@ -1,11 +1,12 @@
 // The active conversation model proposes evidence and a reading depth. The
 // plugin enforces provenance, thresholds, workspace and human-only controls.
-import { normalized, safe, privateTurn, authored, explicit } from './extract.js'
+import { normalized, safe, privateTurn, authored, explicit, questionEvidence } from './extract.js'
 import { blocked } from './privacy.js'
 import { activity } from './settings.js'
 import { historical, proposedPhase, validity, expired } from './lifetime.js'
 import { consistency, intactQuote } from './grounding.js'
 import { relate } from './matching.js'
+import { eventFields, UNCERTAIN, RETELL } from './events.js'
 
 export const TYPES = {
   profile:['core','fact',1], preference:['core','preference',1], skill:['skill','fact',2],
@@ -61,6 +62,18 @@ function literal(text,quote) {
 
 export function proposal(mem,ws,question,raw,visible,at=mem.clock()) {
   if (!raw || privateTurn(question) || typeof raw!=='object' || !mem.cfg.automaticMemory || !mem.cfg.archiveText) return
+  const event=eventFields(raw)
+  if (!event || (event.eventType===RETELL && raw.replace!=null)) return
+  const body=literal(question,clean(raw.quote))
+  if (!body || !safe(body) || questionEvidence(question,body) || !intactQuote(question,body) ||
+      !authored(question).text.includes(body) || blocked(mem,ws,[body])) return
+  if (event.eventType===UNCERTAIN) {
+    // No target, score, summary or side effect. The original utterance
+    // already belongs to the archive and its normal privacy controls.
+    if (raw.kind==='guess' || raw.replace!=null) return
+    if (raw.same!=null && !visible.has(numberOf(raw.same))) return
+    return {agent:true,text:body,speaker:'user',...event}
+  }
   // Only a visible, existing self-report can provide the classification.
   if (raw.same!=null) {
     const id=numberOf(raw.same)
@@ -74,14 +87,12 @@ export function proposal(mem,ws,question,raw,visible,at=mem.clock()) {
       [raw.score,raw.confidence].some(n=>!Number.isInteger(n)||n<0||n>100)) return
   if ((raw.replace!=null && !numberOf(raw.replace)) || (raw.same!=null && !numberOf(raw.same)) ||
       (raw.same && raw.replace) || (raw.separate && (raw.same || raw.replace)) ||
-      [raw.newEvent,raw.separate].some(v=>v!=null && typeof v!=='boolean')) return
-  const body=literal(question,clean(raw.quote))
-  if (!body || !safe(body) || !intactQuote(question,body) || !authored(question).text.includes(body)) return
+      (raw.separate!=null && typeof raw.separate!=='boolean')) return
   const topic=clean(raw.topic)
   const cue=clean(raw.brief)
   const project=clean(raw.project)
   if (topic.length>60 || cue.length>160 || project.length>60 || !safe([cue,topic,project].join(' '))) return
-  if (blocked(mem,ws,[body,topic,cue,project])) return
+  if (blocked(mem,ws,[topic,cue,project])) return
   const type=raw.kind
   let [kind,state,depth]=TYPES[type]
   const certainty=Math.min(type==='guess'?65:99,raw.confidence)
@@ -98,10 +109,10 @@ export function proposal(mem,ws,question,raw,visible,at=mem.clock()) {
     validUntil=validity(body,state,raw.until,at)
     phase=proposedPhase(raw.phase,body)
   } catch { return }
-  if (type==='guess' && (phase || raw.newEvent)) return
+  if (type==='guess' && (phase || event.eventType!==undefined)) return
   const item={text:body,speaker:type==='guess'?'model':'user',kind,state,score:importance,project,
     agent:true,certainty,depth,...consistency(body,cue,topic),validUntil,phase,
-    newEvent:raw.newEvent,episode:(type==='event' && !phase && validUntil==null) || phase==='open'||phase==='reopened',
+    ...event,episode:(type==='event' && !phase && validUntil==null) || phase==='open'||phase==='reopened',
     separate:raw.separate===true,asked,explicitUntil:raw.until!=null}
   if (raw.phase==='resolved' && phase!=='resolved') {
     item.cue=''
@@ -119,11 +130,12 @@ export function evidenceSource(mem,ws,id) {
     FROM turns t JOIN sessions s ON t.session=s.id JOIN rd_processed p ON p.turn_id=t.id
     WHERE t.id=? AND s.workspace=? AND t.interrupted=0 AND p.pending IS NULL
     AND t.id NOT IN (SELECT turn_id FROM rd_hidden) AND t.id NOT IN (SELECT turn_id FROM rd_framed)
+    AND NOT EXISTS(SELECT 1 FROM rd_decisions d WHERE d.turn_id=t.id AND d.reason='event')
     AND NOT EXISTS(SELECT 1 FROM rd_origins o WHERE o.turn_id=t.id AND o.speaker<>'reason')`).get(id,ws)
 }
 
 export function fromEvidence(mem,ws,raw,shown) {
-  if (!raw || raw.replace || !['event','skill','profile'].includes(raw.kind) || !clean(raw.quote)) return
+  if (!raw || raw.eventType===UNCERTAIN || raw.replace || !['event','skill','profile'].includes(raw.kind) || !clean(raw.quote)) return
   let match
   for (const [id,segments] of shown) {
     if (!segments.some(s=>literal(s,raw.quote))) continue

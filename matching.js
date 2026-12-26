@@ -1,3 +1,4 @@
+import { eventContribution, RETELL, OCCURRENCE, UNCERTAIN } from './events.js'
 import { createHash } from 'node:crypto'
 import { normalized, contentTerms, safe, banter, noRecall } from './extract.js'
 import { ftsTerms } from './store.js'
@@ -19,11 +20,11 @@ export function rememberMention(mem,id,source,item,first=false) {
   if (!source.id || item.speaker!=='user') return
   const text=source.question||''
   const start=text.indexOf(item.text)
-  const retold=/(?:同一[次件场]|并非又|并没有又|不是又|不是新|还是那次|上次说的|之前说的那次|重复说)/.test(item.text)
-  const occurred=!retold && (item.newEvent===true || (first && item.newEvent!==false && item.episode))
+  if (item.eventType===UNCERTAIN) return
+  const increment=eventContribution(item,first)
   // Keep locations, not another copy of the raw sentence.
-  mem.sql(`INSERT OR IGNORE INTO rd_mentions(fact_id,turn_id,word_key,start,length,occurrence)
-    VALUES (?,?,?,?,?,?)`).run(id,source.id,wordKey(item.text),start,start<0?0:item.text.length,occurred?1:0)
+  mem.sql(`INSERT OR IGNORE INTO rd_mentions(fact_id,turn_id,word_key,start,length,occurrence,event_type)
+    VALUES (?,?,?,?,?,?,?)`).run(id,source.id,wordKey(item.text),start,start<0?0:item.text.length,increment,item.eventType??null)
 }
 
 export function mentionStats(mem,id) {
@@ -46,10 +47,11 @@ export function issueStats(mem,f) {
 }
 
 export function mentionList(mem,id,limit=12) {
-  return mem.sql(`SELECT t.id,t.time,t.number AS turn,m.start,m.length,m.occurrence,t.question
+  return mem.sql(`SELECT t.id,t.time,t.number AS turn,m.start,m.length,m.occurrence,m.event_type,t.question
     FROM rd_mentions m JOIN turns t ON t.id=m.turn_id WHERE m.fact_id=?
     AND t.id NOT IN (SELECT turn_id FROM rd_hidden) ORDER BY t.time DESC,t.id DESC LIMIT ?`)
     .all(id,limit).reverse().map(r=>({source:'T'+r.id,time:r.time,turn:r.turn,occurrence:!!r.occurrence,
+      eventType:r.event_type,eventCount:r.occurrence,
       quote:r.start>=0 && r.length>0 ? r.question.slice(r.start,r.start+r.length):''}))
 }
 
@@ -90,8 +92,12 @@ export function targetFor(mem,ws,item,at=mem.clock()) {
 export function relate(mem,ws,x,old,revise=false) {
   if (!old || x.speaker!=='user' || x.fromTurn || old.workspace!==ws || old.speaker!=='user' ||
       (x.project && old.project!==x.project) || !usable(old,ws,old.project,mem.clock())) return false
-  if (!revise && x.phase==='open' && ['planned','working'].includes(old.phase) &&
-      /同一[次件场]|还是那一次|重复说|还是原来那/.test(x.text) && !x.newEvent) x.phase=old.phase
+  if (x.eventType===UNCERTAIN) return false
+  // A legacy initial-state flag alone cannot roll a plan back. An explicit
+  // event relationship or a deliberate change of state takes precedence.
+  const legacyOpen=x.eventType===undefined && x.phase==='open' && ['planned','working'].includes(old.phase)
+  if (!revise && (x.eventType===RETELL || legacyOpen)) x.phase=old.phase||''
+  if (!revise && old.phase==='resolved' && !x.phase && x.eventType===OCCURRENCE) x.phase='reopened'
   if (revise || changing(old,x)) {
     const progress=changing(old,x)
     if (old.pinned || old.permanent || (old.status!=='active' && !progress) ||
@@ -170,7 +176,11 @@ export function similar(mem,ws,x,vectors=[]) {
   const now=mem.clock(),p=x.project||''
   const bag=new Map()
   const content=[x.topic,x.cue,x.text].filter(Boolean).join(' ')
-  const terms=contentTerms(content)
+  // Overlapping pairs in a shared self-report prefix ("我正", "正在",
+  // "在学") are not three independent clues about the subject. Keep exact
+  // topic and vector routes intact for genuinely different descriptions.
+  const subject=content.replace(/(?:我|我们)?(?:目前|最近|平时|一直|已经|刚刚|现在)?(?:正在学习|正在练习|正在使用|正在做|正在写|在学习|在练习|学会了|最近在学)/g,' ')
+  const terms=contentTerms(subject)
   const accept=(f,weight)=>{
     if (!usable(f,ws,p,now) || f.depth===5 || !safe(f.body) || !safe(f.cue) || !safe(f.topic)) return
     const lower=[f.body,f.cue,f.topic].join(' ').toLowerCase()

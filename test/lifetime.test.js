@@ -105,7 +105,7 @@ test('backfilling a sentence from L5 uses the time of the source, never the time
   const q='我明天要去参加声乐考试。'
   const {id}=write(q)
   tick(35*DAY)
-  const request=begin('以前那次声乐考试我说过什么？')
+  const request=begin('以前那次声乐考试我说过什么？请补记当时的日程。')
   await request.call({level:5,query:'T'+id})
   assert.equal((await request.submit({quote:q,until:'tomorrow'})).queued,1)
   request.finish()

@@ -4,8 +4,8 @@ import { tokens } from './settings.js'
 import { redact, safe, privateTurn, banter, forgetIntent, explicit, aboutMe, why, followUp, noRecall } from './extract.js'
 import { evidence, lookup, rawTurn, trace, turnId } from './retrieval.js'
 
-import { ackOnly } from './extract.js'
-import { act, actionFields } from './agent.js'
+import { ackOnly, readOnlyTurn } from './extract.js'
+import { act, actionFields, lookupFields } from './agent.js'
 
 const scopeField={ type:'string',enum:['workspace','all'],description:'仅用户明确要求跨工作区时可用 all。' }
 const queryField={type:'string',minLength:1,maxLength:350}
@@ -13,7 +13,8 @@ const semanticField={type:'boolean',description:'用本机 Ollama 的 bge-m3 补
 const sessionField={type:'string',minLength:1,maxLength:180}
 const turnField={type:'integer',minimum:1}
 const json = data => JSON.stringify(data)
-const names=['recall_desk','recall_desk_list','recall_desk_search','recall_desk_read','recall_desk_trace','recall_desk_remember']
+const agentTools=['recall_desk','recall_desk_lookup']
+const names=[...agentTools,'recall_desk_list','recall_desk_search','recall_desk_read','recall_desk_trace','recall_desk_remember']
 
 // DSH 0.3 removed register(def, {when}). Scope its replacement to the
 // *individual agent*, never to the process or to a sibling conversation.
@@ -37,8 +38,8 @@ export function toolVisibility(ctx) {
 export function available(name,question,cfg) {
   if (cfg.toolAccess==='off' || privateTurn(question) || (noRecall(question)&&!(cfg.mode==='agent'&&ackOnly(question))) || forgetIntent(question) ||
       /(?:不要|不用|别|禁止|请勿)(?:再|去)?(?:调|使)?用(?:任何|其他|记忆|搜索)?工具|no tools|without tools/i.test(question)) return false
-  if (cfg.mode==='agent') return name==='recall_desk'
-  if (name==='recall_desk') return false
+  if (cfg.mode==='agent') return agentTools.includes(name) && name===(readOnlyTurn(question)?'recall_desk_lookup':'recall_desk')
+  if (agentTools.includes(name)) return false
   if (name==='recall_desk_remember' && (!cfg.automaticMemory||!cfg.archiveText||banter(question))) return false
   if (cfg.toolAccess==='always' || !question || /recall[ _-]?desk/i.test(question)) return true
   const history=/历史|记忆|回忆|记得|之前|过去|上次|上回|当时|昨天|前天|上周|原话|原文|出处|印象|曾经|工作区|会话|以前|聊过|做过|说过|确认过|哪次|怎么定|继续|接着|到哪了|进度|进展|决定|方案|更正|追溯|后来|资料来源|当初|变更|记错|漏掉|remember|history|previous|recall|last time|prior chat/i.test(question)
@@ -114,16 +115,17 @@ export function setupTools(ctx,mem,active) {
         const current=active.get(session)
         const question=current?.user.join('\n\n') || current?.claimed || ''
         const cfg=mem.reload()
+        const isAgent=agentTools.includes(name)
         if (!current || current.forgetHandled || cfg.toolAccess==='off' ||
-            (name==='recall_desk')!==(cfg.mode==='agent') || privateTurn(question) ||
-            (noRecall(question)&&!(name==='recall_desk'&&ackOnly(question))) || forgetIntent(question) ||
-            (name==='recall_desk' && !available(name,question,cfg))) return json({notice:'本轮不访问记忆。'})
+            isAgent!==(cfg.mode==='agent') || privateTurn(question) ||
+            (noRecall(question)&&!(isAgent&&ackOnly(question))) || forgetIntent(question) ||
+            (isAgent && !available(name,question,cfg))) return json({notice:'本轮不访问记忆。'})
         if (args.scope==='all' && !cfg.crossWorkspace) return json({notice:'设置中已关闭跨工作区回查。'})
         if (args.scope==='all' && !/跨(?:工作区|目录|项目)|所有(?:的)?(?:工作区|项目|目录|对话|会话)|全(?:部|局|库)(?:的)?(?:工作区|项目|对话|会话|搜索|查|找|检索)|其他(?:的)?工作区|别的工作区|all workspaces|across workspaces/i.test(question)) {
           return json({notice:'请先取得本轮用户明确的跨工作区查询要求。'})
         }
         const workspace=args.scope==='all'?null:ws
-        if (name==='recall_desk') return act(mem,args,{workspace,ws,session,signal:exec.signal},current,question,semantic)
+        if (isAgent) return act(mem,args,{workspace,ws,session,signal:exec.signal},current,question,semantic)
         return json(await run(args,{workspace,session,exclude:session.id,signal:exec.signal}))
       },
     },{when:({agent})=>{
@@ -134,7 +136,8 @@ export function setupTools(ctx,mem,active) {
     }}),name)
   }
 
-  tool('recall_desk','记忆，可批量读写。',actionFields,[])
+  tool('recall_desk','个人记忆。只提问不保存。',actionFields,[])
+  tool('recall_desk_lookup','只查记忆，概要够用可直接答。',lookupFields,[])
 
   tool('recall_desk_list','列出近期已归档的 DSH 会话。',{scope:scopeField},[],(_args,{workspace})=>({
     platform:'dsh',sessions:archive.list(workspace).map(({workspace:where,title,...rest})=>({

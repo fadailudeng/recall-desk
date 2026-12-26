@@ -1,6 +1,6 @@
 {
   "name": "recall-desk-dsh",
-  "version": "0.6.0",
+  "version": "0.6.2",
   "description": "Recall Desk for DeepSeek Harness: model-guided five-level memory with traceable history",
   "homepage": "https://github.com/fadailudeng/recall-desk#readme",
   "repository": { "type": "git", "url": "git+https://github.com/fadailudeng/recall-desk.git" },

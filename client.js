@@ -154,8 +154,8 @@ window.__ModuleLoader__.load({
       const names=data.actionNames
       const labels={queued:'待整理',rejected:'未通过校验',review:'待复查',excluded:'已跳过复查'}
       const format=codes=>codes.map(n=>n+' '+names[n]).join('、')
-      const result=x=>[format(x.codes),labels[x.status]].filter(Boolean).join(' · ')
-      const source=x=>x.via==='hash'?'原句匹配':x.via==='batch'?'批量复查':x.via==='manual'?'手动处理':
+      const result=x=>[format(x.codes),labels[x.status],x.reason==='event'?'事件待确认 · 仅留原话':''].filter(Boolean).join(' · ')
+      const source=x=>x.status==='uncertain'?'尚未计次':x.via==='read'?'只读提问':x.via==='hash'?'原句匹配':x.via==='batch'?'批量复查':x.via==='manual'?'手动处理':
         x.via==='rescue'?'原文补记':x.reported.length?'模型返回 '+format(x.reported):
         x.via==='save'?'保存工具':'未收到有效判断'
       const fetchRows=async()=>{
@@ -288,6 +288,13 @@ window.__ModuleLoader__.load({
         !items.length&&!draft&&div('rd-empty','还没有项目。可以添加项目与别名，也可以在聊天中提到项目名称。'))
     }
 
+    function eventLabel(e) {
+      if (e.eventType===0) return '旧事重述'
+      if (e.eventType===2) return '事件进展'
+      if (e.eventCount>0) return '新发生 '+e.eventCount+' 次'
+      return e.occurrence || e.newEvent ? '独立发生' : '提及'
+    }
+
     function ReadItems({text,open}) {
       let items
       try {items=JSON.parse(text).items} catch { /* First level is plain text */ }
@@ -296,14 +303,14 @@ window.__ModuleLoader__.load({
         div('rd-bar',h('b',null,item.id||item.name),item.next&&small('详见 L'+item.next),
           small([item.type,item.status,item.when,item.until,item.project,item.topic,item.confidence?'置信度 '+item.confidence:''].filter(Boolean).join(' · '))),
         item.context&&small(item.context),
-        item.mentions>1&&small('提及 '+item.mentions+' 次'+(item.occurrences?' · 独立发生 '+item.occurrences+' 次':'')),
+        (item.mentions>1||item.occurrences>1)&&small('提及 '+item.mentions+' 次'+(item.occurrences?' · 独立发生 '+item.occurrences+' 次':'')),
         h('p',null,item.text||item.hint||item.goal||item.user||''),
         item.assistant&&h('p',null,'助手　'+item.assistant),item.note&&h('p',null,'笔记　'+item.note),
         item.history&&div('rd-trail',...item.history.map(x=>div('rd-stop'+(x.status==='当前'?'':' is-old'),
           small(x.when+' · '+x.status+' · '+x.id),h('p',null,x.text),x.reasons&&small(x.reasons.join(' '))))),
         item.reasons&&small(item.reasons.join(' ')),
         item.evidence&&div('rd-trail',...item.evidence.map(e=>div('rd-stop',
-          small(e.when+' · '+e.id+(e.newEvent?' · 独立发生':' · 提及')),h('p',null,e.quote)))),
+          small(e.when+' · '+e.id+' · '+eventLabel(e)),h('p',null,e.quote)))),
         item.sources?.length>0&&small('来源　'+item.sources.join('、')),
         item.turn&&small(item.session+'　回合 '+item.turn),
         item.id?.startsWith('T')&&item.truncated&&button('打开本轮原文',()=>open(item.id,0),'rd-plain'),
@@ -426,7 +433,7 @@ window.__ModuleLoader__.load({
           div('rd-stats',h('span',null,'重要度 ',h('b',null,item.score)),
             h('span',{title:'根据来源和独立会话数量估计，并非统计概率'},'置信度 ',h('b',null,item.confidence)),
             h('span',null,'活跃度 ',h('b',null,item.activity)),item.observations>1&&small(item.observations+' 个会话支持'),
-            item.mentions>1&&small('提及 '+item.mentions+' 次'),
+            (item.mentions>1||item.occurrences>1)&&small('提及 '+item.mentions+' 次'),
             item.occurrences>0&&small('独立发生 '+item.occurrences+' 次'),
             item.uses>0&&small('有效使用 '+item.uses+' 次')),
           div('rd-head rd-wrap',small('上次激活 '+stamp(item.activated)),
@@ -440,7 +447,7 @@ window.__ModuleLoader__.load({
           history?.id===item.id && div('rd-note',h('h4',null,'变化过程'),div('rd-trail',
             ...history.steps.map(x=>div('rd-stop'+(x.status==='active'?'':' is-old'),
               small(stamp(x.updated)+'　M'+x.id+' · '+x.stage+' · '+data.states[x.state]),h('p',null,x.body),
-              ...x.evidence.map(e=>div('rd-small',stamp(e.time)+' · '+e.source+(e.occurrence?' · 独立发生　':' · 提及　')+e.quote)),
+              ...x.evidence.map(e=>div('rd-small',stamp(e.time)+' · '+e.source+' · '+eventLabel(e)+'　'+e.quote)),
               ...x.reasons.map(note=>div('rd-small',note)))))),
 
           source?.fact===item.id&&div('rd-note',
@@ -523,7 +530,7 @@ window.__ModuleLoader__.load({
           load({workspace,kind:'',status:'',page:0,project:'',search:'',pinned:false})
         }
         return div('rd3',h('style',null,css+layersCss),
-          div('rd-head',div('rd-bar',div('rd-brand',icon('logo',23)),div('',h('h2',null,'Recall Desk'),div('rd-badge',(data.settings.mode==='agent'?'五级记忆':'兼容模式')+' · 0.6.0'))),
+          div('rd-head',div('rd-bar',div('rd-brand',icon('logo',23)),div('',h('h2',null,'Recall Desk'),div('rd-badge',(data.settings.mode==='agent'?'五级记忆':'兼容模式')+' · 0.6.2'))),
             select('工作区',data.workspace,Object.fromEntries(data.spaces.map(s=>[s,s])),switchSpace,'rd-window'),
             button('',()=>load(),'rd-icon','refresh',{'aria-label':'刷新记忆',title:'刷新记忆'})),
           div('rd-usage',
