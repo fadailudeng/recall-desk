@@ -4,7 +4,11 @@
 
 **0.6.2**　[下载桌面版插件 ZIP](https://github.com/fadailudeng/recall-desk/releases/download/v0.6.2/recall-desk-dsh-0.6.2.zip)　·　[下载命令行安装包](https://github.com/fadailudeng/recall-desk/releases/download/v0.6.2/recall-desk-dsh-0.6.2.tgz)　·　[版本说明与校验值](https://github.com/fadailudeng/recall-desk/releases/tag/v0.6.2)　·　[使用手册](docs/usage.md)
 
-比如，你先说“风铃项目每周打包成 ZIP”，几天后又改用 `tar.gz`，因为要保留 Linux 脚本的执行权限。新开对话时，助手能看到最新决定。追问“为什么改了”，它还能回查当时的原话。
+比如，项目最初用 CSV 导出，后来为了保留多个工作表改用 Excel。新开对话，助手可以接着最新方案聊。追问“当时为什么改”，它还能回查原话。
+
+**[下载 40 秒演示（MP4 · 23.5 MB）](https://github.com/fadailudeng/recall-desk/releases/download/v0.6.2/Recall-Desk-0.6.2-Demo.mp4)**　·　[查看万轮检索结果和已知限制](https://github.com/fadailudeng/recall-desk/blob/main/docs/verification-0.6.2.md)
+
+[![五级记忆预览，从新对话里的个人偏好，到项目改用 Excel 的原因和最初的 CSV 导出原话。点击下载完整演示。](docs/images/demo-0.6.2.webp)](https://github.com/fadailudeng/recall-desk/releases/download/v0.6.2/Recall-Desk-0.6.2-Demo.mp4)
 
 ## 同一件事，提过几次？发生几次？
 
@@ -86,7 +90,7 @@ dsh plugin --profile desktop add ./recall-desk-dsh-0.6.2.tgz --prefer-offline
 - 暂停使用可以恢复。彻底删除需核对关联范围，只影响本插件数据库，DSH 原始日志和外部备份仍存在。
 - 模型可能漏记、误判或错误关联。重要信息请核对原话，必要时手动编辑。
 
-[完整使用手册](docs/usage.md) · [0.6.2 更新与限制](https://github.com/fadailudeng/recall-desk/blob/v0.6.2/docs/release-0.6.2.md) · [反馈问题](https://github.com/fadailudeng/recall-desk/issues)
+[完整使用手册](docs/usage.md) · [0.6.2 更新与限制](https://github.com/fadailudeng/recall-desk/blob/main/docs/release-0.6.2.md) · [反馈问题](https://github.com/fadailudeng/recall-desk/issues)
 
 ## 开发与验证
 
@@ -101,4 +105,4 @@ npm run bench:local
 
 使用命令行补导历史时执行 `node backfill.js <记忆数据目录> [DSH 会话目录]`。保留原数据目录，脚本按会话与回合去重，支持普通 JSONL 和 Zstandard 压缩日志。
 
-[设计与路线](https://github.com/fadailudeng/recall-desk/blob/v0.6.2/docs/design.md) · [早期构想](https://github.com/fadailudeng/recall-desk/blob/v0.6.2/docs/origin.md) · [检索原型](https://github.com/fadailudeng/recall-desk/tree/v0.6.2/prototype) · [历次验证与实验](https://github.com/fadailudeng/recall-desk/tree/v0.6.2/docs)
+[设计与路线](https://github.com/fadailudeng/recall-desk/blob/v0.6.2/docs/design.md) · [早期构想](https://github.com/fadailudeng/recall-desk/blob/v0.6.2/docs/origin.md) · [检索原型](https://github.com/fadailudeng/recall-desk/tree/v0.6.2/prototype) · [历次验证与实验](https://github.com/fadailudeng/recall-desk/tree/main/docs)
